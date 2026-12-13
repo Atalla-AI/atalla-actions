@@ -33,7 +33,7 @@ def check_source(text: str, *, paste: bool, name: str = "<notebook>") -> list[st
         tree = ast.parse(text)
     except SyntaxError as error:
         return [f"{name}: syntax error line {error.lineno}"]
-    code = text
+    code = _executable_view(tree)
     for pattern, label in FORBIDDEN:
         for m in re.finditer(pattern, code, re.M):
             line = code[:m.start()].count("\n") + 1
@@ -54,6 +54,16 @@ def check_source(text: str, *, paste: bool, name: str = "<notebook>") -> list[st
         if "main" in names:
             problems.append(f"{name}: function named main")
     return problems
+
+
+def _executable_view(tree: ast.AST) -> str:
+    """Source with comments and docstrings removed: prose may say what the code refuses; only executable code is judged."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(getattr(first, "value", None), ast.Constant) and isinstance(first.value.value, str):
+                first.value.value = ""
+    return ast.unparse(tree)
 
 
 def _is_comment(code: str, pos: int) -> bool:
