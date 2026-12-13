@@ -45,7 +45,8 @@ jobs:
         run: |
           [[ "$SDK_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk-ref must be a full commit SHA"; exit 2; }
           for p in "$SNAPSHOT" "$REPORT"; do [[ -z "$p" || "$p" =~ ^[A-Za-z0-9._/-]+$ && "$p" != /* && "$p" != *..* ]] || { echo "unsafe path"; exit 2; }; done
-          [[ -z "$REQS" || "$REQS" =~ ^[A-Za-z0-9._,<>=!~*\;\ -]+$ ]] || { echo "unsafe requirement string"; exit 2; }
+          re='^[A-Za-z0-9._,<>=!~*; -]+$'
+          [[ -z "$REQS" || "$REQS" =~ $re ]] || { echo "unsafe requirement string"; exit 2; }
       - name: Install the pinned SDK (CPU)
         env: {SDK_REF: "${{ inputs.sdk-ref }}"}
         run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@${SDK_REF}"
