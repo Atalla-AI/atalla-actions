@@ -1,0 +1,90 @@
+import json
+import pathlib
+import sys
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
+import lint_workflows  # noqa: E402
+import pin_agreement  # noqa: E402
+import validate_notebooks as vn  # noqa: E402
+
+CLEAN = "# %% [markdown]\n# hi\n# %%\nimport sys\nprint(sys.version)\n"
+
+
+def test_clean_paste_script_passes():
+    assert vn.check_source(CLEAN, paste=True) == []
+
+
+@pytest.mark.parametrize("snippet, needle", [
+    ("import venv\n", "virtual environment"), ("run('uv venv x')\n", "uv/conda"), ("run('pip install --target /x numpy')\n", "--target"),
+    ("os.environ['LD_LIBRARY_PATH']='/x'\n", "loader path"), ("sys.path.insert(0, '/x')\n", "sys.path"),
+    ("subprocess.run([py, '-I', '-S', 'x'])\n", "-S"), ("run('pip install --force-reinstall x')\n", "unsafe pip flag"),
+    ("run('pip install --extra-index-url http://x y')\n", "unsafe pip flag"), ("os.system('sudo rm x')\n", "global system"),
+    ("def main():\n    pass\n", "main function"), ("if __name__ == '__main__':\n    pass\n", "main guard"),
+    ("app.run()\n", "app.run"),
+])
+def test_forbidden_patterns_are_found(snippet, needle):
+    assert any(needle in p for p in vn.check_source(CLEAN + snippet, paste=True)), snippet
+
+
+def test_comments_may_mention_forbidden_things_and_syntax_errors_fail():
+    assert vn.check_source(CLEAN + "# never use --target or venv here\n", paste=True) == []
+    assert "syntax error" in vn.check_source("def (:\n", paste=True)[0]
+    assert any("no '# %%'" in p for p in vn.check_source("x = 1\n", paste=True))
+
+
+NATIVE = 'import marimo\napp = marimo.App()\n\n@app.cell\ndef _():\n    return\n'
+
+
+def test_native_marimo_rules():
+    assert vn.check_source(NATIVE, paste=False) == []
+    assert any("app.run" in p or "main guard" in p for p in vn.check_source(NATIVE + "\napp.run()\n", paste=False))
+    assert any("not a marimo app" in p for p in vn.check_source("x = 1\n", paste=False))
+
+
+def test_tree_check_respects_exemptions(tmp_path):
+    (tmp_path / "10-a.py").write_text(CLEAN)
+    (tmp_path / "00-historical.py").write_text(CLEAN + "import venv\n")
+    assert vn.check_tree(str(tmp_path), exempt=("00-historical.py",)) == []
+    assert vn.check_tree(str(tmp_path))
+
+
+SDK = "a" * 40
+MANIFEST = {"sdk": {"repo": "o/sdk", "commit": SDK}, "consumers": [
+    {"repo": "o/nb", "commit": "b" * 40, "path": "pins.json", "pattern": r'"sdk_commit":\s*"([0-9a-f]{40})"'},
+    {"repo": "o/fb", "commit": "c" * 40, "path": "req.txt", "pattern": r"@([0-9a-f]{40})"}]}
+
+
+def test_pin_agreement_states():
+    files = {("o/nb", "pins.json"): json.dumps({"sdk_commit": SDK}), ("o/fb", "req.txt"): f"atalla-ai @ git+https://x@{SDK}"}
+    assert pin_agreement.audit(MANIFEST, files)["agreement"]
+    files[("o/fb", "req.txt")] = "atalla-ai @ git+https://x@" + "d" * 40
+    result = pin_agreement.audit(MANIFEST, files)
+    assert not result["agreement"] and result["rows"][1]["state"] == "DISAGREE"
+    files[("o/fb", "req.txt")] = "nothing pinned"
+    assert pin_agreement.audit(MANIFEST, files)["rows"][1]["state"] == "MISSING"
+    files[("o/fb", "req.txt")] = None
+    result = pin_agreement.audit(MANIFEST, files)
+    assert result["rows"][1]["state"] == "UNKNOWN" and not result["agreement"]  # unreadable is never agreement
+    with pytest.raises(ValueError):
+        pin_agreement.audit({**MANIFEST, "sdk": {"repo": "o/sdk", "commit": "main"}}, files)
+
+
+@pytest.mark.parametrize("repo, ref, path", [("o/r", "main", "a"), ("o/r", SDK, "../x"), ("o r", SDK, "a"), ("o/r", SDK, "a b")])
+def test_fetch_refuses_unsafe_inputs_before_any_request(repo, ref, path):
+    with pytest.raises(ValueError):
+        pin_agreement.fetch(repo, ref, path)
+
+
+def test_workflow_lint_catches_unpinned_and_missing_permissions(tmp_path):
+    wf = tmp_path / "w.yml"
+    wf.write_text("name: x\non: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n")
+    problems = lint_workflows.lint(str(tmp_path))
+    assert any("unpinned" in p for p in problems) and any("permissions" in p for p in problems)
+    wf.write_text("name: x\non:\n  pull_request_target:\npermissions:\n  contents: read\n")
+    assert any("pull_request_target" in p for p in lint_workflows.lint(str(tmp_path)))
+
+
+def test_every_workflow_in_this_repository_passes_its_own_lint():
+    assert lint_workflows.lint(str(pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows")) == []

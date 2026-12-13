@@ -1,0 +1,25 @@
+name: pin-agreement
+# Reusable cross-repository audit: does every consumer pin the expected SDK commit? Unreadable counts as UNKNOWN, never agreement.
+on:
+  workflow_call:
+    inputs:
+      manifest: {description: Path of a pin manifest in the caller repository., required: true, type: string}
+      actions-ref: {required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: Atalla-AI/atalla-actions, ref: "${{ inputs.actions-ref }}", path: .atalla-actions, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - env: {MANIFEST: "${{ inputs.manifest }}", REF: "${{ inputs.actions-ref }}"}
+        run: |
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "actions-ref must be a full SHA"; exit 2; }
+          [[ "$MANIFEST" =~ ^[A-Za-z0-9._/-]+$ && "$MANIFEST" != /* && "$MANIFEST" != *..* ]] || { echo "unsafe path"; exit 2; }
+          python .atalla-actions/scripts/pin_agreement.py "$MANIFEST"

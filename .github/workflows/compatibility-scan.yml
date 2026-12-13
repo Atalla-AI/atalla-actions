@@ -1,0 +1,73 @@
+name: compatibility-scan
+# Reusable, read-only upstream metadata scan (PyPI, NVIDIA index, GitHub releases). Installs nothing but the pinned SDK.
+# A metadata scan can never promote a GPU profile: its output is a report and drift events only.
+on:
+  workflow_call:
+    inputs:
+      sdk-ref: {description: Full 40-hex SDK commit., required: true, type: string}
+      snapshot: {description: Path of the observed baseline snapshot in the caller repository., required: true, type: string}
+      scope: {description: "critical (daily) or full (weekly).", required: false, type: string, default: critical}
+      max-requests: {description: Upstream request budget., required: false, type: number, default: 400}
+    outputs:
+      warnings:
+        description: Number of warn-level drift events.
+        value: ${{ jobs.scan.outputs.warnings }}
+      complete:
+        description: "true when every selected package was scanned."
+        value: ${{ jobs.scan.outputs.complete }}
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: {CUDA_VISIBLE_DEVICES: "", ATALLA_CPU_ONLY: "1"}
+    outputs:
+      warnings: ${{ steps.drift.outputs.warnings }}
+      complete: ${{ steps.scan.outputs.complete }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Validate inputs
+        env: {SDK_REF: "${{ inputs.sdk-ref }}", SNAPSHOT: "${{ inputs.snapshot }}", SCOPE: "${{ inputs.scope }}", BUDGET: "${{ inputs.max-requests }}"}
+        run: |
+          [[ "$SDK_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk-ref must be a full SHA"; exit 2; }
+          [[ "$SNAPSHOT" =~ ^[A-Za-z0-9._/-]+$ && "$SNAPSHOT" != /* && "$SNAPSHOT" != *..* ]] || { echo "unsafe path"; exit 2; }
+          [[ "$SCOPE" == critical || "$SCOPE" == full ]] || { echo "bad scope"; exit 2; }
+          [[ "$BUDGET" =~ ^[0-9]{1,5}$ ]] || { echo "bad budget"; exit 2; }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .monitor
+          key: scan-${{ inputs.scope }}-${{ github.run_id }}
+          restore-keys: scan-${{ inputs.scope }}-
+      - name: Install the pinned SDK (CPU)
+        env: {SDK_REF: "${{ inputs.sdk-ref }}"}
+        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@${SDK_REF}"
+      - id: scan
+        name: Scan upstream metadata (bounded, conditional, cached)
+        env: {SNAPSHOT: "${{ inputs.snapshot }}", SCOPE: "${{ inputs.scope }}", BUDGET: "${{ inputs.max-requests }}", GITHUB_TOKEN: "${{ github.token }}"}
+        run: |
+          mkdir -p .monitor
+          [[ -f .monitor/scan.json ]] && cp .monitor/scan.json .monitor/previous.json || true
+          rc=0
+          atalla env scan "$SNAPSHOT" --scope "$SCOPE" --cache .monitor/cache.json -o .monitor/scan.json --max-requests "$BUDGET" || rc=$?
+          # exit 1 = incomplete (budget); anything above is a real failure
+          [[ $rc -le 1 ]] || exit $rc
+          python -c "import json;print('complete=' + str(json.load(open('.monitor/scan.json'))['complete']).lower())" >> "$GITHUB_OUTPUT"
+      - id: drift
+        name: Compare with the previous scan and the observed snapshot
+        env: {SNAPSHOT: "${{ inputs.snapshot }}"}
+        run: |
+          args=(); [[ -f .monitor/previous.json ]] && args=(--previous .monitor/previous.json)
+          rc=0; atalla env drift .monitor/scan.json "$SNAPSHOT" -o .monitor/events.json "${args[@]}" || rc=$?
+          [[ $rc -le 1 ]] || exit $rc
+          python -c "import json;print('warnings=' + str(sum(e['severity']=='warn' for e in json.load(open('.monitor/events.json'))['events'])))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scan-${{ inputs.scope }}
+          path: |
+            .monitor/scan.json
+            .monitor/events.json
+          retention-days: 30

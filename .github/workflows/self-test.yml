@@ -11,7 +11,7 @@ jobs:
   accept-fixture:
     uses: ./.github/workflows/dependency-contract.yml
     with:
-      sdk-ref: d1ff9015e9caf62b8c33ae8286eed012f095e662
+      sdk-ref: 1aab94739a6978379cb92b27c07db0de96b40ebc
       snapshot: fixtures/model-baseline.json
       report: fixtures/report-accept.json
       requirements: cupy
@@ -25,3 +25,5 @@ jobs:
         with: {python-version: "3.13"}
       - name: Lint workflows (pinned actions, permissions, triggers)
         run: python scripts/lint_workflows.py
+      - name: Script unit tests
+        run: python -m pip install pytest pyyaml && python -m pytest -q tests

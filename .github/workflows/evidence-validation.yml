@@ -1,0 +1,32 @@
+name: evidence-validation
+# Reusable check that uploaded, sanitised GPU evidence is admissible (identity, snapshot, real GPU backends).
+# Admissible is not validated: promotion to a profile channel is a separate, human-reviewed decision.
+on:
+  workflow_call:
+    inputs:
+      sdk-ref: {required: true, type: string}
+      evidence: {description: Path of the evidence JSON., required: true, type: string}
+      snapshot: {description: Path of the matching snapshot JSON., required: true, type: string}
+      expected-sdk-commit: {description: Commit the evidence must name., required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Validate inputs
+        env: {SDK: "${{ inputs.sdk-ref }}", EXPECT: "${{ inputs.expected-sdk-commit }}", EV: "${{ inputs.evidence }}", SN: "${{ inputs.snapshot }}"}
+        run: |
+          [[ "$SDK" =~ ^[0-9a-f]{40}$ && "$EXPECT" =~ ^[0-9a-f]{40}$ ]] || { echo "commits must be full SHAs"; exit 2; }
+          for p in "$EV" "$SN"; do [[ "$p" =~ ^[A-Za-z0-9._/-]+$ && "$p" != /* && "$p" != *..* ]] || { echo "unsafe path"; exit 2; }; done
+      - name: Install the pinned SDK (CPU) and validate
+        env: {SDK: "${{ inputs.sdk-ref }}", EXPECT: "${{ inputs.expected-sdk-commit }}", EV: "${{ inputs.evidence }}", SN: "${{ inputs.snapshot }}"}
+        run: |
+          python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@$SDK"
+          atalla env verify "$SN"
+          atalla env validate-evidence "$EV" --snapshot "$SN" --sdk-commit "$EXPECT"
