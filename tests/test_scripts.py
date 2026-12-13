@@ -99,3 +99,11 @@ def test_workflow_lint_catches_unpinned_and_missing_permissions(tmp_path):
 
 def test_every_workflow_in_this_repository_passes_its_own_lint():
     assert lint_workflows.lint(str(pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows")) == []
+
+
+def test_no_bytecode_or_caches_are_tracked():
+    import subprocess
+    root = __import__("pathlib").Path(__file__).resolve().parents[1]
+    tracked = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+    assert [t for t in tracked if "__pycache__" in t or t.endswith((".pyc", ".pyo"))] == []
+    assert "__pycache__/" in (root / ".gitignore").read_text()
