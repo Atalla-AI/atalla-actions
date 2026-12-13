@@ -1,0 +1,72 @@
+name: monitor
+# Daily critical-package and weekly full-baseline metadata monitoring. Schedules are best effort (GitHub may delay or skip them);
+# the scan records its own generation time and the drift step reports stale scans. This does not observe molab between founder snapshots.
+on:
+  schedule:
+    - cron: "17 5 * * *"   # daily, critical packages
+    - cron: "43 4 * * 1"   # weekly (Monday), full 384-package baseline
+  workflow_dispatch:
+    inputs:
+      scope: {description: "critical or full", required: false, default: critical, type: choice, options: [critical, full]}
+      file-issues: {description: "Create deduplicated issues (false = dry run, report only).", required: false, default: false, type: boolean}
+permissions:
+  contents: read
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      scope: ${{ steps.s.outputs.scope }}
+      file: ${{ steps.s.outputs.file }}
+    steps:
+      - id: s
+        env: {EVENT: "${{ github.event_name }}", SCHEDULE: "${{ github.event.schedule }}", INPUT_SCOPE: "${{ inputs.scope }}", INPUT_FILE: "${{ inputs.file-issues }}"}
+        run: |
+          if [[ "$EVENT" == schedule ]]; then
+            [[ "$SCHEDULE" == "43 4 * * 1" ]] && echo "scope=full" >> "$GITHUB_OUTPUT" || echo "scope=critical" >> "$GITHUB_OUTPUT"
+            echo "file=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "scope=$INPUT_SCOPE" >> "$GITHUB_OUTPUT"; echo "file=$INPUT_FILE" >> "$GITHUB_OUTPUT"
+          fi
+  scan:
+    needs: plan
+    uses: ./.github/workflows/compatibility-scan.yml
+    with:
+      sdk-ref: 1aab94739a6978379cb92b27c07db0de96b40ebc
+      snapshot: baselines/molab-baseline-2026-12-13.json
+      scope: ${{ needs.plan.outputs.scope }}
+      max-requests: ${{ needs.plan.outputs.scope == 'full' && 1800 || 400 }}
+  issues:
+    needs: [plan, scan]
+    if: needs.plan.outputs.file == 'true' && needs.scan.outputs.warnings != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # the only job with write access; it handles drift events, never notebook or PR code
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.2.0
+        with: {name: "scan-${{ needs.plan.outputs.scope }}", path: .monitor}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Install the pinned SDK (CPU)
+        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@1aab94739a6978379cb92b27c07db0de96b40ebc"
+      - name: File deduplicated issues (at most 5 per run)
+        env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+        run: |
+          gh label create compatibility --color 1d76db --description "Dependency compatibility finding" 2>/dev/null || true
+          gh label create automated --color ededed --description "Filed by a scheduled workflow" 2>/dev/null || true
+          gh issue list --label compatibility --state all --limit 300 --json body --jq '.[].body' \
+            | grep -o 'atalla-fp:[0-9a-f]*' | sed 's/atalla-fp://' | sort -u | python -c "import json,sys;print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))" > .monitor/existing.json
+          atalla env issues .monitor/events.json --existing .monitor/existing.json --max-new 5 > .monitor/plan.json
+          python - <<'PY'
+          import json, subprocess
+          plan = json.load(open(".monitor/plan.json"))
+          for issue in plan["new"]:
+              subprocess.run(["gh", "issue", "create", "--title", issue["title"], "--body", issue["body"],
+                              "--label", ",".join(issue["labels"])], check=True)
+          print(f"created {len(plan['new'])}, suppressed {plan['suppressed_duplicates']}, deferred {plan['deferred_over_budget']}")
+          PY

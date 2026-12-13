@@ -1,0 +1,30 @@
+name: notebook-ci
+# Reusable static validation of notebook sources. Never executes a notebook.
+on:
+  workflow_call:
+    inputs:
+      directory: {description: Folder of cell-paste scripts in the caller repository., required: true, type: string}
+      glob: {required: false, type: string, default: "*.py"}
+      native-glob: {description: Optional glob of native marimo apps., required: false, type: string, default: ""}
+      exempt: {description: Comma-separated historical files to skip., required: false, type: string, default: ""}
+      actions-ref: {description: Full SHA of atalla-actions providing the validator., required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: Atalla-AI/atalla-actions, ref: "${{ inputs.actions-ref }}", path: .atalla-actions, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Validate (inputs are passed through the environment, never interpolated)
+        env: {DIR: "${{ inputs.directory }}", GLOB: "${{ inputs.glob }}", NATIVE: "${{ inputs.native-glob }}", EXEMPT: "${{ inputs.exempt }}", REF: "${{ inputs.actions-ref }}"}
+        run: |
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "actions-ref must be a full SHA"; exit 2; }
+          [[ "$DIR" =~ ^[A-Za-z0-9._/-]+$ && "$DIR" != /* && "$DIR" != *..* ]] || { echo "unsafe directory"; exit 2; }
+          args=("$DIR" --glob "$GLOB" --exempt "$EXEMPT"); [[ -n "$NATIVE" ]] && args+=(--native-glob "$NATIVE")
+          python .atalla-actions/scripts/validate_notebooks.py "${args[@]}"
