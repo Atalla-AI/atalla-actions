@@ -1,0 +1,102 @@
+{
+ "captured": null,
+ "distributions": [
+  {
+   "name": "cuda-toolkit",
+   "provides_extra": [
+    "nvjitlink"
+   ],
+   "requires_dist": [
+    "nvidia-nvjitlink==13.0.88.*; extra == \"nvjitlink\""
+   ],
+   "version": "13.0.2"
+  },
+  {
+   "name": "duckdb",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "1.5.6"
+  },
+  {
+   "name": "llvmlite",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "0.50.0"
+  },
+  {
+   "name": "numba",
+   "provides_extra": [],
+   "requires_dist": [
+    "numpy>=1.24"
+   ],
+   "version": "0.68.0"
+  },
+  {
+   "name": "numpy",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "2.4.6"
+  },
+  {
+   "name": "nvidia-nvjitlink",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "13.0.88"
+  },
+  {
+   "name": "pandas",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "3.0.6"
+  },
+  {
+   "name": "pip",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "25.3"
+  },
+  {
+   "name": "polars",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "2.0.0"
+  },
+  {
+   "name": "pyarrow",
+   "provides_extra": [],
+   "requires_dist": [],
+   "version": "26.0.0"
+  },
+  {
+   "name": "torch",
+   "provides_extra": [],
+   "requires_dist": [
+    "cuda-toolkit[nvjitlink]==13.0.2; platform_system == \"Linux\"",
+    "numpy"
+   ],
+   "version": "2.11.0"
+  }
+ ],
+ "duplicates": [],
+ "fingerprint": "12b07439626a2899fa0f1df6ec92b6326948414999e474f8a61d5b2904fdd231",
+ "gpu": null,
+ "note": "synthetic scenario model",
+ "pip_check": null,
+ "platform": {
+  "abi": "cp313",
+  "glibc": "2.41",
+  "machine": "x86_64",
+  "os": "Linux",
+  "python": "3.13.11"
+ },
+ "runtime": null,
+ "schema": "atalla.env-snapshot/1",
+ "source": "emulated",
+ "tools": {
+  "marimo": null,
+  "pip": "25.3"
+ },
+ "unknown": [
+  "active_extras"
+ ]
+}

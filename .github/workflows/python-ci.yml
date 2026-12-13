@@ -1,0 +1,37 @@
+name: python-ci
+# Reusable CPU test job. GitHub-hosted runners are CPU machines: a pass here says nothing about GPU hardware.
+on:
+  workflow_call:
+    inputs:
+      extras:
+        description: Comma-separated extras of the caller project (letters, digits, commas, dashes).
+        required: false
+        type: string
+        default: dev
+      pytest-args:
+        description: Extra pytest arguments (no shell metacharacters).
+        required: false
+        type: string
+        default: -q
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: {CUDA_VISIBLE_DEVICES: "", ATALLA_CPU_ONLY: "1"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Validate inputs
+        env: {EXTRAS: "${{ inputs.extras }}", ARGS: "${{ inputs.pytest-args }}"}
+        run: |
+          [[ "$EXTRAS" =~ ^[A-Za-z0-9,-]+$ ]] || { echo "unsafe extras"; exit 2; }
+          [[ "$ARGS" =~ ^[A-Za-z0-9._/:=\ -]+$ ]] || { echo "unsafe pytest args"; exit 2; }
+      - name: Install and test
+        env: {EXTRAS: "${{ inputs.extras }}", ARGS: "${{ inputs.pytest-args }}"}
+        run: |
+          python -m pip install -e ".[${EXTRAS}]"
+          python -m pytest $ARGS

@@ -1,0 +1,64 @@
+name: dependency-contract
+# Reusable, read-only, CPU-only. Verifies an environment snapshot and (optionally) a pip dry-run report with the
+# Atalla compatibility engine at an exact SDK commit. It never installs GPU packages and never touches secrets.
+on:
+  workflow_call:
+    inputs:
+      sdk-ref:
+        description: Full 40-hex commit of Atalla-AI/atalla (branch and tag names are refused).
+        required: true
+        type: string
+      snapshot:
+        description: Path (in the caller repository) of an atalla.env-snapshot/1 JSON file.
+        required: true
+        type: string
+      report:
+        description: Optional path of a `pip install --dry-run --report` JSON file.
+        required: false
+        type: string
+        default: ""
+      requirements:
+        description: Space-separated requirement strings for the plan check (needed with `report`).
+        required: false
+        type: string
+        default: ""
+    outputs:
+      fingerprint:
+        description: Fingerprint of the verified snapshot.
+        value: ${{ jobs.contract.outputs.fingerprint }}
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: {CUDA_VISIBLE_DEVICES: "", ATALLA_CPU_ONLY: "1"}
+    outputs:
+      fingerprint: ${{ steps.verify.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Validate inputs
+        env: {SDK_REF: "${{ inputs.sdk-ref }}", SNAPSHOT: "${{ inputs.snapshot }}", REPORT: "${{ inputs.report }}", REQS: "${{ inputs.requirements }}"}
+        run: |
+          [[ "$SDK_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk-ref must be a full commit SHA"; exit 2; }
+          for p in "$SNAPSHOT" "$REPORT"; do [[ -z "$p" || "$p" =~ ^[A-Za-z0-9._/-]+$ && "$p" != /* && "$p" != *..* ]] || { echo "unsafe path"; exit 2; }; done
+          [[ -z "$REQS" || "$REQS" =~ ^[A-Za-z0-9._,<>=!~*\;\ -]+$ ]] || { echo "unsafe requirement string"; exit 2; }
+      - name: Install the pinned SDK (CPU)
+        env: {SDK_REF: "${{ inputs.sdk-ref }}"}
+        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@${SDK_REF}"
+      - id: verify
+        name: Verify snapshot and plan
+        env: {SNAPSHOT: "${{ inputs.snapshot }}", REPORT: "${{ inputs.report }}", REQS: "${{ inputs.requirements }}"}
+        run: |
+          atalla env verify "$SNAPSHOT"
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          print("fingerprint=" + json.load(open(os.environ["SNAPSHOT"]))["fingerprint"])
+          PY
+          if [[ -n "$REPORT" ]]; then
+            args=(); for r in $REQS; do args+=(-r "$r"); done
+            atalla env plan "$SNAPSHOT" "$REPORT" "${args[@]}"
+          fi

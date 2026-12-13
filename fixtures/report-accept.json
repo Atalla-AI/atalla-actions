@@ -1,0 +1,25 @@
+{
+ "install": [
+  {
+   "metadata": {
+    "name": "cupy",
+    "version": "14.1.1",
+    "requires_dist": [
+     "numpy>=2"
+    ]
+   },
+   "download_info": {
+    "url": "https://files.pythonhosted.org/packages/ab/cd/cupy-14.1.1-py3-none-any.whl",
+    "archive_info": {
+     "hashes": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   "is_direct": false,
+   "is_yanked": false,
+   "requested_extras": [],
+   "requested": true
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+name: self-test
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  accept-fixture:
+    uses: ./.github/workflows/dependency-contract.yml
+    with:
+      sdk-ref: d1ff9015e9caf62b8c33ae8286eed012f095e662
+      snapshot: fixtures/model-baseline.json
+      report: fixtures/report-accept.json
+      requirements: cupy
+  lint-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Every third-party action is pinned to a full commit SHA, and permissions are declared
+        run: |
+          python - <<'PY'
+          import re, pathlib, sys
+          bad = []
+          for f in pathlib.Path(".github/workflows").glob("*.yml"):
+              text = f.read_text()
+              if "permissions:" not in text: bad.append(f"{f}: no permissions block")
+              if "pull_request_target" in text: bad.append(f"{f}: pull_request_target")
+              for m in re.finditer(r"uses:\s*(\S+)", text):
+                  ref = m.group(1)
+                  if ref.startswith("./"): continue
+                  if not re.search(r"@[0-9a-f]{40}$", ref): bad.append(f"{f}: unpinned {ref}")
+          print("\n".join(bad) or "workflow lint ok"); sys.exit(1 if bad else 0)
+          PY
