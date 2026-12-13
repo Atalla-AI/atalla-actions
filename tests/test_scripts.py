@@ -28,6 +28,17 @@ def test_forbidden_patterns_are_found(snippet, needle):
     assert any(needle in p for p in vn.check_source(CLEAN + snippet, paste=True)), snippet
 
 
+def test_docstring_prose_may_mention_what_the_code_refuses_but_code_may_not():
+    doc = 'def f():\n    """Never use --target or venv here."""\n    return 1\n'
+    assert vn.check_source(CLEAN + doc, paste=True) == []
+    assert any("--target" in p for p in vn.check_source(CLEAN + 'run("pip install --target /x numpy")\n', paste=True))
+    assert any("virtual environment" in p for p in vn.check_source(CLEAN + 'import venv\n', paste=True))
+
+
+def test_native_apps_must_be_import_only():
+    assert any("main guard" in p or "app.run" in p for p in vn.check_source(NATIVE + 'if __name__ == "__main__":\n    app.run()\n', paste=False))
+
+
 def test_comments_may_mention_forbidden_things_and_syntax_errors_fail():
     assert vn.check_source(CLEAN + "# never use --target or venv here\n", paste=True) == []
     assert "syntax error" in vn.check_source("def (:\n", paste=True)[0]
