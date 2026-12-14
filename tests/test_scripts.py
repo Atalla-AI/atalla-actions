@@ -107,3 +107,75 @@ def test_no_bytecode_or_caches_are_tracked():
     tracked = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
     assert [t for t in tracked if "__pycache__" in t or t.endswith((".pyc", ".pyo"))] == []
     assert "__pycache__/" in (root / ".gitignore").read_text()
+
+
+# ---- evidence admission ---------------------------------------------------------------------------------------
+import datetime as _dt  # noqa: E402
+import admit_evidence as admit  # noqa: E402
+
+NOW = _dt.datetime(2026, 12, 15, 6, 0, tzinfo=_dt.timezone.utc)
+REV = "7ae557604adf67be50417f59c2c2f167def9a775"
+
+
+def good(**extra):
+    return {"evidence_zip_sha256": "6" * 64, "model_id": "Qwen/Qwen2.5-0.5B-Instruct", "revision": REV, "engine": "transformers-reference",
+            "via": "sdk-class", "status": "SOURCE_VALIDATED", "checks_passed": 25, "checks_failed": 0, "gpu_name": "RTX PRO 6000",
+            "compute_capability": "12.0", "sdk_source_commit": "f" * 40, "independence": "same-session",
+            "observed_utc": "2026-12-15T05:00:00+00:00", "origin": "observed"} | extra
+
+
+def refused(doc, needle, **kw):
+    problems = admit.check_inference(doc, now=NOW, **kw)
+    assert any(needle in p for p in problems), problems
+
+
+def test_a_supported_record_is_admissible():
+    assert admit.check_inference(good(), now=NOW, known_models={"Qwen/Qwen2.5-0.5B-Instruct": REV}) == []
+
+
+@pytest.mark.parametrize("extra, needle", [
+    ({"status": "VLLM_SM120_VALIDATED"}, "never a vLLM result"),
+    ({"status": "VLLM_SM120_VALIDATED", "engine": "vllm", "via": "direct-code"}, "serving path"),
+    ({"status": "VLLM_SM120_VALIDATED", "engine": "vllm", "via": "studio-transport", "compute_capability": "8.6"}, "SM120"),
+    ({"checks_failed": 1}, "zero failed"), ({"checks_passed": 0}, "zero failed"), ({"gpu_name": None}, "GPU that ran it"),
+    ({"origin": "fixture"}, "observed record"), ({"via": "direct-code"}, "SDK class"), ({"sdk_source_commit": None}, "SDK class"),
+    ({"engine": "mock"}, "MOCKED"), ({"status": "MOCKED"}, "MOCKED"), ({"revision": "main"}, "40-hex"),
+    ({"independence": "fresh"}, "fresh install"), ({"observed_utc": "2026-10-01T00:00:00+00:00"}, "stale"),
+    ({"observed_utc": "2027-01-01T00:00:00+00:00"}, "future"), ({"observed_utc": "2026-12-15T05:00:00"}, "timezone"),
+    ({"evidence_zip_sha256": "ABC"}, "SHA-256"), ({"engine": "other"}, "recognised"),
+])
+def test_unsupported_claims_are_refused(extra, needle):
+    refused(good(**extra), needle)
+
+
+def test_unknown_model_and_changed_revision_are_refused():
+    refused(good(), "not in the known-model list", known_models={"x/y": REV})
+    refused(good(), "pinned revision", known_models={"Qwen/Qwen2.5-0.5B-Instruct": "0" * 40})
+
+
+def test_mock_fixture_is_admissible_only_as_a_labelled_mock():
+    mock = good(engine="mock", status="MOCKED", origin="fixture", gpu_name=None, compute_capability=None)
+    assert admit.check_inference(mock, now=NOW) == []
+
+
+def test_native_experimental_is_admissible_validated_needs_every_gate():
+    base = {"sha256": "9" * 64, "source_commit": "a" * 40, "status": "EXPERIMENTAL"}
+    assert admit.check_native(base) == []
+    claim = base | {"status": "VALIDATED"}
+    assert len(admit.check_native(claim)) >= 6
+    gates = {k: True for k in ("gpu_roundtrip", "portability", "license_review", "sbom", "hash_readback")}
+    builds = [{"host_class": "molab", "sha256": "9" * 64}, {"host_class": "github-hosted", "sha256": "9" * 64}]
+    assert admit.check_native(claim | {"gates": gates | {"independent_builds": builds}}) == []
+    same_host = [{"host_class": "molab", "sha256": "9" * 64}, {"host_class": "molab", "sha256": "9" * 64}]
+    assert any("independent builds" in p for p in admit.check_native(claim | {"gates": gates | {"independent_builds": same_host}}))
+    differing = [{"host_class": "molab", "sha256": "9" * 64}, {"host_class": "github-hosted", "sha256": "8" * 64}]
+    assert any("independent builds" in p for p in admit.check_native(claim | {"gates": gates | {"independent_builds": differing}}))
+
+
+def test_cli_exit_codes(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(good(observed_utc=_dt.datetime.now(_dt.timezone.utc).isoformat())))
+    assert admit.main(["inference", str(path)]) == 0
+    path.write_text(json.dumps(good(engine="mock")))
+    assert admit.main(["inference", str(path)]) == 1
+    assert admit.main(["inference", str(tmp_path / "missing.json")]) == 2

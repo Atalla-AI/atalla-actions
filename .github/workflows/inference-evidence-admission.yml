@@ -1,0 +1,29 @@
+name: inference-evidence-admission
+# Reusable check that an inference-evidence record (or a native-artifact record) does not claim more than it shows.
+# Admissible is not validated. Runs on a CPU runner, executes no model and loads no library.
+on:
+  workflow_call:
+    inputs:
+      kind: {description: "inference or native.", required: true, type: string}
+      record: {description: Path of the JSON record in the caller's checkout., required: true, type: string}
+      known-models: {description: "Optional path of a JSON allowlist mapping model id to revision.", required: false, type: string, default: ""}
+permissions:
+  contents: read
+jobs:
+  admit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {repository: Atalla-AI/atalla-actions, path: .atalla-actions, persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - name: Admit
+        env: {KIND: "${{ inputs.kind }}", REC: "${{ inputs.record }}", KNOWN: "${{ inputs.known-models }}"}
+        run: |
+          [[ "$KIND" == inference || "$KIND" == native ]] || { echo "kind must be inference or native"; exit 2; }
+          for p in "$REC" "$KNOWN"; do [[ -z "$p" || ( "$p" =~ ^[A-Za-z0-9._/-]+$ && "$p" != /* && "$p" != *..* ) ]] || { echo "unsafe path"; exit 2; }; done
+          args=("$KIND" "$REC"); [[ -n "$KNOWN" ]] && args+=(--known-models "$KNOWN")
+          python .atalla-actions/scripts/admit_evidence.py "${args[@]}"
