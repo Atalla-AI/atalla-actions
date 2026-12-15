@@ -8,6 +8,8 @@ on:
       snapshot: {description: Path of the observed baseline snapshot in the caller repository., required: true, type: string}
       scope: {description: "critical (daily) or full (weekly).", required: false, type: string, default: critical}
       max-requests: {description: Upstream request budget., required: false, type: number, default: 400}
+      plan-recovery: {description: "Also plan which open automated issues this scan resolves (needs the caller to grant issues read). Never closes anything.", required: false, type: boolean, default: false}
+      platform-managed: {description: "Space-separated distributions verified (from installed metadata) to be platform-managed, not public-index packages.", required: false, type: string, default: ""}
     outputs:
       warnings:
         description: Number of warn-level drift events.
@@ -47,12 +49,13 @@ jobs:
         run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@${SDK_REF}"
       - id: scan
         name: Scan upstream metadata (bounded, conditional, cached)
-        env: {SNAPSHOT: "${{ inputs.snapshot }}", SCOPE: "${{ inputs.scope }}", BUDGET: "${{ inputs.max-requests }}", GITHUB_TOKEN: "${{ github.token }}"}
+        env: {SNAPSHOT: "${{ inputs.snapshot }}", SCOPE: "${{ inputs.scope }}", BUDGET: "${{ inputs.max-requests }}", GITHUB_TOKEN: "${{ github.token }}", PLATFORM_MANAGED: "${{ inputs.platform-managed }}"}
         run: |
           mkdir -p .monitor
           [[ -f .monitor/scan.json ]] && cp .monitor/scan.json .monitor/previous.json || true
           rc=0
-          atalla env scan "$SNAPSHOT" --scope "$SCOPE" --cache .monitor/cache.json -o .monitor/scan.json --max-requests "$BUDGET" || rc=$?
+          pm=(); for n in $PLATFORM_MANAGED; do [[ "$n" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { echo "bad name"; exit 2; }; pm+=(--platform-managed "$n"); done
+          atalla env scan "$SNAPSHOT" --scope "$SCOPE" --cache .monitor/cache.json -o .monitor/scan.json --max-requests "$BUDGET" "${pm[@]}" || rc=$?
           # exit 1 = incomplete (budget); anything above is a real failure
           [[ $rc -le 1 ]] || exit $rc
           python -c "import json;print('complete=' + str(json.load(open('.monitor/scan.json'))['complete']).lower())" >> "$GITHUB_OUTPUT"
@@ -64,10 +67,18 @@ jobs:
           rc=0; atalla env drift .monitor/scan.json "$SNAPSHOT" -o .monitor/events.json "${args[@]}" || rc=$?
           [[ $rc -le 1 ]] || exit $rc
           python -c "import json;print('warnings=' + str(sum(e['severity']=='warn' for e in json.load(open('.monitor/events.json'))['events'])))" >> "$GITHUB_OUTPUT"
+      - name: Plan issue recovery (read-only; closes nothing)
+        if: ${{ inputs.plan-recovery }}
+        env: {GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}"}
+        run: |
+          gh issue list -R "$REPO" --state open --label automated --limit 100 --json number,title,body > .monitor/open-issues.json
+          atalla env recover .monitor/open-issues.json .monitor/events.json .monitor/scan.json > .monitor/recovery.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scan-${{ inputs.scope }}
           path: |
             .monitor/scan.json
             .monitor/events.json
+            .monitor/recovery.json
+          if-no-files-found: ignore
           retention-days: 30

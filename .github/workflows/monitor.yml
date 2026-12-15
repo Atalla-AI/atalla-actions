@@ -35,13 +35,13 @@ jobs:
     needs: plan
     uses: ./.github/workflows/compatibility-scan.yml
     with:
-      sdk-ref: bc0e581da5c60dff10aebf4ae7ce8b3ae9bbb392
+      sdk-ref: 1a2b1e36c18eb7a46526e899791f6b1d859879cf
       snapshot: baselines/molab-baseline-2026-12-13.json
       scope: ${{ needs.plan.outputs.scope }}
       max-requests: ${{ needs.plan.outputs.scope == 'full' && 1800 || 400 }}
   issues:
     needs: [plan, scan]
-    if: needs.plan.outputs.file == 'true' && needs.scan.outputs.warnings != '0'
+    if: needs.plan.outputs.file == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.13"}
       - name: Install the pinned SDK (CPU)
-        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@bc0e581da5c60dff10aebf4ae7ce8b3ae9bbb392"
+        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@1a2b1e36c18eb7a46526e899791f6b1d859879cf"
       - name: File deduplicated issues (at most 5 per run)
         env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
         run: |
@@ -69,4 +69,18 @@ jobs:
               subprocess.run(["gh", "issue", "create", "--title", issue["title"], "--body", issue["body"],
                               "--label", ",".join(issue["labels"])], check=True)
           print(f"created {len(plan['new'])}, suppressed {plan['suppressed_duplicates']}, deferred {plan['deferred_over_budget']}")
+          PY
+      - name: Close issues the current scan resolved (evidence in the comment; only fingerprinted automated issues; never when the scan is incomplete)
+        if: needs.scan.outputs.complete == 'true'
+        env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+        run: |
+          gh issue list --label automated --state open --limit 100 --json number,title,body > .monitor/open-issues.json
+          atalla env recover .monitor/open-issues.json .monitor/events.json .monitor/scan.json > .monitor/recovery.json
+          python - <<'PY'
+          import json, subprocess
+          plan = json.load(open(".monitor/recovery.json"))
+          for item in plan["close"]:
+              note = f"Resolved by the current scan ({item['scan_generated']}): {item['evidence']}. Fingerprint {item['fingerprint']} is no longer emitted. Reopen if it recurs."
+              subprocess.run(["gh", "issue", "close", str(item["number"]), "--reason", "completed", "--comment", note], check=True)
+          print(f"closed {len(plan['close'])}, kept {len(plan['keep'])}")
           PY
