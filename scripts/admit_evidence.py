@@ -12,7 +12,8 @@ import sys
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 ENGINES = {"transformers-reference", "vllm", "mock"}
-STATUSES = {"SOURCE_VALIDATED", "VLLM_SM120_VALIDATED", "INFERENCE_NOT_RUN", "FAILED", "MOCKED"}
+STATUSES = {"SOURCE_VALIDATED", "PACKAGED_WHEEL_VALIDATED", "VLLM_SM120_VALIDATED", "INFERENCE_NOT_RUN", "FAILED", "MOCKED"}
+SCOPES = {"source-tree", "packaged-wheel", "fresh-install"}
 VIAS = {"sdk-class", "direct-code", "studio-transport"}
 
 
@@ -54,7 +55,7 @@ def check_inference(doc: dict, *, now: dt.datetime, known_models: dict | None = 
         problems.append("MOCKED and the mock engine go together")
     if engine == "mock" and doc.get("origin") != "fixture":
         problems.append("a mock record is a fixture, never observed")
-    if status in ("SOURCE_VALIDATED", "VLLM_SM120_VALIDATED"):
+    if status in ("SOURCE_VALIDATED", "PACKAGED_WHEEL_VALIDATED", "VLLM_SM120_VALIDATED"):
         if engine == "mock":
             problems.append("a mock cannot be validated")
         if doc.get("origin") != "observed":
@@ -63,6 +64,8 @@ def check_inference(doc: dict, *, now: dt.datetime, known_models: dict | None = 
             problems.append("a validated status needs passed checks and zero failed checks")
         if not doc.get("gpu_name"):
             problems.append("a validated status needs the GPU that ran it (a build or import alone is not GPU evidence)")
+        elif not doc.get("compute_capability"):
+            problems.append("a validated status needs the GPU compute capability, not only its name (incomplete GPU identity)")
     if status == "VLLM_SM120_VALIDATED":
         if engine != "vllm":
             problems.append("a Transformers reference is never a vLLM result")
@@ -72,6 +75,17 @@ def check_inference(doc: dict, *, now: dt.datetime, known_models: dict | None = 
             problems.append("VLLM_SM120_VALIDATED needs an SM120 (12.0) device")
     if status == "SOURCE_VALIDATED" and (doc.get("via") != "sdk-class" or not COMMIT.match(str(doc.get("sdk_source_commit", "")))):
         problems.append("SOURCE_VALIDATED needs the SDK class and the exact source commit")
+    scope = doc.get("scope")
+    if scope is not None and scope not in SCOPES:
+        problems.append("scope must be source-tree, packaged-wheel or fresh-install")
+    if scope == "packaged-wheel" and not SHA256.match(str(doc.get("wheel_sha256", ""))):
+        problems.append("a packaged-wheel claim needs the sha256 of the exact wheel (a source-tree run is not packaged evidence)")
+    if scope == "fresh-install" and doc.get("fresh_install") is not True:
+        problems.append("a fresh-install claim needs a recorded fresh install")
+    if status == "PACKAGED_WHEEL_VALIDATED" and (scope != "packaged-wheel" or doc.get("via") != "sdk-class"):
+        problems.append("PACKAGED_WHEEL_VALIDATED needs scope packaged-wheel, the exact wheel sha256 and the SDK class")
+    if status == "SOURCE_VALIDATED" and scope in ("packaged-wheel", "fresh-install"):
+        problems.append("SOURCE_VALIDATED describes a source tree; do not attach a packaged or fresh-install scope to it")
     if doc.get("independence") == "fresh" and doc.get("fresh_install") is not True:
         problems.append("an incremental or same-session run cannot be labelled fresh without a recorded fresh install")
     return problems

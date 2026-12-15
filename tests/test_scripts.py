@@ -143,6 +143,11 @@ def test_a_supported_record_is_admissible():
     ({"independence": "fresh"}, "fresh install"), ({"observed_utc": "2026-10-01T00:00:00+00:00"}, "stale"),
     ({"observed_utc": "2027-01-01T00:00:00+00:00"}, "future"), ({"observed_utc": "2026-12-15T05:00:00"}, "timezone"),
     ({"evidence_zip_sha256": "ABC"}, "SHA-256"), ({"engine": "other"}, "recognised"),
+    ({"compute_capability": None}, "incomplete GPU identity"), ({"compute_capability": ""}, "incomplete GPU identity"),
+    ({"status": "BUILD_ONLY"}, "recognised"), ({"status": "COMPILED"}, "recognised"),
+    ({"scope": "packaged-wheel"}, "exact wheel"), ({"scope": "packaged-wheel", "wheel_sha256": "xyz"}, "exact wheel"),
+    ({"scope": "fresh-install"}, "recorded fresh install"), ({"scope": "somewhere"}, "scope must be"),
+    ({"scope": "packaged-wheel", "wheel_sha256": "a" * 64}, "describes a source tree"),
 ])
 def test_unsupported_claims_are_refused(extra, needle):
     refused(good(**extra), needle)
@@ -179,3 +184,13 @@ def test_cli_exit_codes(tmp_path):
     path.write_text(json.dumps(good(engine="mock")))
     assert admit.main(["inference", str(path)]) == 1
     assert admit.main(["inference", str(tmp_path / "missing.json")]) == 2
+
+
+def test_packaged_wheel_evidence_has_its_own_label():
+    wheel = good(scope="packaged-wheel", wheel_sha256="c" * 64, status="PACKAGED_WHEEL_VALIDATED")
+    assert admit.check_inference(wheel, now=NOW) == []
+    refused(good(status="PACKAGED_WHEEL_VALIDATED"), "needs scope packaged-wheel")
+    refused(wheel | {"via": "direct-code"}, "needs scope packaged-wheel")
+    refused(wheel | {"wheel_sha256": None}, "exact wheel")
+    refused(good(scope="packaged-wheel", wheel_sha256="c" * 64), "describes a source tree")   # the source label must not be reused
+    assert admit.check_inference(good(scope="source-tree"), now=NOW) == []
