@@ -11,7 +11,7 @@ jobs:
   accept-fixture:
     uses: ./.github/workflows/dependency-contract.yml
     with:
-      sdk-ref: 1a2b1e36c18eb7a46526e899791f6b1d859879cf
+      sdk-ref: 4446a76e07813fad6617d904306bc8f714c4be57
       snapshot: fixtures/model-baseline.json
       report: fixtures/report-accept.json
       requirements: cupy

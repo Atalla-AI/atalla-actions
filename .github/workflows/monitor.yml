@@ -35,7 +35,7 @@ jobs:
     needs: plan
     uses: ./.github/workflows/compatibility-scan.yml
     with:
-      sdk-ref: 1a2b1e36c18eb7a46526e899791f6b1d859879cf
+      sdk-ref: 4446a76e07813fad6617d904306bc8f714c4be57
       snapshot: baselines/molab-baseline-2026-12-13.json
       scope: ${{ needs.plan.outputs.scope }}
       max-requests: ${{ needs.plan.outputs.scope == 'full' && 1800 || 400 }}
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.13"}
       - name: Install the pinned SDK (CPU)
-        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@1a2b1e36c18eb7a46526e899791f6b1d859879cf"
+        run: python -m pip install "atalla-ai @ git+https://github.com/Atalla-AI/atalla@4446a76e07813fad6617d904306bc8f714c4be57"
       - name: File deduplicated issues (at most 5 per run)
         env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
         run: |
