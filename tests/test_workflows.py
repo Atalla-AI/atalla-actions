@@ -7,7 +7,7 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows"
 FILES = sorted(ROOT.glob("*.yml"))
-REUSABLE = {"dependency-contract", "python-ci", "compatibility-scan", "notebook-ci", "evidence-validation", "pin-agreement", "inference-evidence-admission"}
+REUSABLE = {"dependency-contract", "python-ci", "compatibility-scan", "notebook-ci", "evidence-validation", "pin-agreement", "inference-evidence-admission", "stack-graph-check"}
 
 
 def load(path):
