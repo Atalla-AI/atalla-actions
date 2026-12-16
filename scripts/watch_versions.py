@@ -16,7 +16,7 @@ def latest(component, get=fetch):
     if component["source"] == "pypi":
         return get(f"https://pypi.org/pypi/{component['id']}/json")["info"]["version"]
     releases = [r for r in get(f"https://api.github.com/repos/{component['id']}/releases?per_page=10") if not r.get("draft")]
-    return releases[0]["tag_name"]
+    return max(releases, key=lambda r: r.get("published_at") or "")["tag_name"]   # the API does not list by publication time
 
 
 def compare(components, get=fetch):

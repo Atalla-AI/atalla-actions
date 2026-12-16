@@ -10,8 +10,8 @@ def test_same_different_and_unavailable_are_distinct():
     def get(url):
         if "boom" in url:
             raise OSError("offline")
-        if "api.github.com" in url:
-            return [{"tag_name": "draft", "draft": True}, {"tag_name": "v2"}]
+        if url.startswith("https://api.github.com/"):
+            return [{"tag_name": "draft", "draft": True}, {"tag_name": "v1", "published_at": "2026-01-01"}, {"tag_name": "v2", "published_at": "2026-02-01"}]
         return {"info": {"version": "1.0"}}
 
     components = [{"name": "a", "source": "pypi", "id": "a", "qualified": "1.0"}, {"name": "g", "source": "github", "id": "o/r", "qualified": "v1"},
