@@ -1,0 +1,13 @@
+{
+ "schema": "atalla.qualified-versions/1",
+ "note": "Versions the 2026-12-17 SM120 qualification ran with. A newer upstream release is information, not an upgrade instruction.",
+ "components": [
+  {"name": "atalla (GitHub release)", "source": "github", "id": "Atalla-AI/atalla", "qualified": "v0.1.0-alpha.11"},
+  {"name": "marimo", "source": "pypi", "id": "marimo", "qualified": "0.26.1"},
+  {"name": "torch", "source": "pypi", "id": "torch", "qualified": "2.11.0"},
+  {"name": "triton", "source": "pypi", "id": "triton", "qualified": "3.6.0"},
+  {"name": "vllm", "source": "pypi", "id": "vllm", "qualified": "0.25.1"},
+  {"name": "CUDA runtime", "source": "pypi", "id": "nvidia-cuda-runtime", "qualified": "13.0.96"},
+  {"name": "RAPIDS cudf", "source": "pypi", "id": "cudf-cu13", "qualified": "26.12.0"}
+ ]
+}
