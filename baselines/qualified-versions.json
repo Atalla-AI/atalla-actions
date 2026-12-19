@@ -1,8 +1,8 @@
 {
  "schema": "atalla.qualified-versions/1",
- "note": "Versions the 2026-12-17 and 2026-12-18 SM120 qualifications ran with (the atalla row is the installed a15 wheel; a18 adds molab cloud mode and the cuCIM add-on; suite rerun on the released wheel). A newer upstream release is information, not an upgrade instruction.",
+ "note": "Versions the SM120 qualifications ran with (atalla row: released a19 wheel, persistent session qualification 2026-12-19 on torch 2.11.0, vLLM 0.25.1+atalla.sm120.1, marimo 0.26.1). A newer upstream release is information, not an upgrade instruction.",
  "components": [
-  {"name": "atalla (GitHub release)", "source": "github", "id": "Atalla-AI/atalla", "qualified": "v0.1.0-alpha.18"},
+  {"name": "atalla (GitHub release)", "source": "github", "id": "Atalla-AI/atalla", "qualified": "v0.1.0-alpha.19"},
   {"name": "marimo", "source": "pypi", "id": "marimo", "qualified": "0.26.1"},
   {"name": "torch", "source": "pypi", "id": "torch", "qualified": "2.11.0"},
   {"name": "triton", "source": "pypi", "id": "triton", "qualified": "3.6.0"},
